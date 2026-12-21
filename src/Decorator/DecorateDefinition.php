@@ -23,7 +23,7 @@ final class DecorateDefinition
 	}
 
 	/**
-	 * @param string|mixed[]|Definition|Reference|Statement $entity
+	 * @param string|array{string|Definition|Reference|Statement, string}|Definition|Reference|Statement $entity
 	 * @param mixed[] $args
 	 */
 	public function addSetup(string|array|Definition|Reference|Statement $entity, array $args = []): self
