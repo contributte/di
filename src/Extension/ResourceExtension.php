@@ -20,7 +20,7 @@ use stdClass;
 class ResourceExtension extends CompilerExtension
 {
 
-	/** @var array<int, array{namespace: string, resource: stdClass, classes: string[]}> */
+	/** @var array<int, array{namespace: string, resource: stdClass, classes: class-string[]}> */
 	private array $map = [];
 
 	public function getConfigSchema(): Schema
@@ -119,7 +119,7 @@ class ResourceExtension extends CompilerExtension
 	 *
 	 * @param string[] $dirs
 	 * @param string[] $excludes
-	 * @return string[]
+	 * @return class-string[]
 	 */
 	protected function findClasses(string $namespace, array $dirs, array $excludes = []): array
 	{
