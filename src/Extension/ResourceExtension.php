@@ -148,8 +148,8 @@ class ResourceExtension extends CompilerExtension
 			// Detect by reflection
 			$ct = new ReflectionClass($class);
 
-			// Skip abstract
-			if ($ct->isAbstract()) {
+			// Skip abstract classes, enums and classes without public constructor
+			if (!$ct->isInstantiable()) {
 				continue;
 			}
 

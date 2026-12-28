@@ -15,6 +15,13 @@ use Tests\Fixtures\Bar\BarService;
 use Tests\Fixtures\Baz\BazService;
 use Tests\Fixtures\Baz\Nested\NestedBazService;
 use Tests\Fixtures\Decorator\InjectService;
+use Tests\Fixtures\Enum\AbstractService;
+use Tests\Fixtures\Enum\EnumService;
+use Tests\Fixtures\Enum\ProtectedService;
+use Tests\Fixtures\Enum\PublicService;
+use Tests\Fixtures\Enum\ServiceContract;
+use Tests\Fixtures\Enum\StaticHelper;
+use Tests\Fixtures\Enum\Status;
 use Tests\Fixtures\Foo\FooBarService;
 use Tests\Fixtures\Foo\FooService;
 use Tests\Fixtures\Scalar\Scalar2Service;
@@ -297,4 +304,32 @@ Toolkit::test(static function (): void {
 	$service = $container->getByType(InjectService::class);
 
 	Assert::notNull($service->authenticator);
+});
+
+// Skip classes which cannot be instantiated
+Toolkit::test(static function (): void {
+	$loader = new ContainerLoader(Environment::getTestDir(), true);
+	$class = $loader->load(static function (Compiler $compiler): void {
+		$compiler->addExtension('autoload', new ResourceExtension());
+		$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+		$compiler->loadConfig(FileMock::create('
+		autoload:
+			resources:
+				Tests\Fixtures\Enum\:
+					paths: [%appDir%/Fixtures/Enum]
+		', 'neon'));
+	}, 14);
+
+	/** @var Container $container */
+	$container = new $class();
+
+	Assert::type(EnumService::class, $container->getByType(EnumService::class));
+	Assert::same([], $container->findByType(Status::class));
+	Assert::same([], $container->findByType(StaticHelper::class));
+
+	// Only classes with public constructor are registered
+	Assert::same([], $container->findByType(AbstractService::class));
+	Assert::same($container->findByType(PublicService::class), $container->findByType(ServiceContract::class));
+	Assert::same($container->findByType(PublicService::class), $container->findByType(ProtectedService::class));
+	Assert::type(PublicService::class, $container->getByType(ServiceContract::class));
 });
