@@ -66,6 +66,16 @@ class ResourceExtension extends CompilerExtension
 	{
 		$builder = $this->getContainerBuilder();
 
+		// Skip classes of services registered before, same as Nette\DI\Extensions\SearchExtension
+		$registered = [];
+		foreach ($this->map as $config) {
+			foreach ($config['classes'] as $class) {
+				if ($builder->findByType($class) !== []) {
+					$registered[$class] = true;
+				}
+			}
+		}
+
 		foreach ($this->map as $config) {
 			$classes = $config['classes'];
 			sort($classes);
@@ -77,9 +87,11 @@ class ResourceExtension extends CompilerExtension
 			$name = preg_replace('#\W+#', '_', '.' . $namespace);
 			foreach ($classes as $class) {
 				// Check already registered classes
-				if ($builder->getByType($class) !== null) {
+				if (isset($registered[$class])) {
 					continue;
 				}
+
+				$registered[$class] = true;
 
 				$def = $builder->addDefinition($this->prefix($name . '.' . $counter++))
 					->setFactory($class)
