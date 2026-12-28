@@ -41,9 +41,14 @@ class ExtensionDefinitionsHelper
 					$reference = $resolver->normalizeReference($reference);
 					// Get definition by reference
 					$definition = $resolver->resolveReference($reference);
-					// Only ServiceDefinition should be possible here
-					assert($definition instanceof ServiceDefinition);
-					$serviceDefinitions[] = $definition;
+					// Locator may refer to a generated factory too
+					if ($definition instanceof FactoryDefinition) {
+						$definition = $definition->getResultDefinition();
+					}
+
+					if ($definition instanceof ServiceDefinition) {
+						$serviceDefinitions[] = $definition;
+					}
 				}
 			} else {
 				// Definition is of type:

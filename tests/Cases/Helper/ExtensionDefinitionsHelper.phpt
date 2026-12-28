@@ -14,6 +14,7 @@ use Tester\FileMock;
 use Tests\Fixtures\Factory\FirstFactory;
 use Tests\Fixtures\Factory\Product;
 use Tests\Fixtures\Factory\ProductAccessor;
+use Tests\Fixtures\Factory\ProductLocator;
 
 require_once __DIR__ . '/../../bootstrap.php';
 
@@ -75,4 +76,66 @@ Toolkit::test(static function (): void {
 	Assert::same($second, $definitions[0]);
 	Assert::same($first, $definitions[1]);
 	Assert::same($factory->getResultDefinition(), $definitions[2]);
+});
+
+// Locator referring to a service and a generated factory
+Toolkit::test(static function (): void {
+	$container = createContainer('
+		parameters:
+			foo: bar
+		inject:
+			all: true
+		services:
+			product: Tests\Fixtures\Factory\Product
+			first: Tests\Fixtures\Factory\FirstFactory
+			locator: Tests\Fixtures\Factory\ProductLocator(product: @product, factory: @first)
+	', 'locator');
+
+	$locator = $container->getService('locator');
+
+	foreach ([$locator->get('product'), $locator->get('factory')->create()] as $product) {
+		Assert::same('bar', $product->value);
+		Assert::same(1, $product->setup);
+	}
+});
+
+// Locator referring to an imported service
+Toolkit::test(static function (): void {
+	$container = createContainer('
+		parameters:
+			foo: bar
+		inject:
+			all: true
+		services:
+			product: Tests\Fixtures\Factory\Product
+			imported:
+				type: Tests\Fixtures\Factory\Product
+				imported: true
+			locator: Tests\Fixtures\Factory\ProductLocator(product: @product, imported: @imported)
+	', 'importedLocator');
+	$imported = new Product();
+	$container->addService('imported', $imported);
+
+	$locator = $container->getService('locator');
+
+	Assert::same(1, $locator->get('product')->setup);
+	Assert::same($imported, $locator->get('imported'));
+	Assert::same(0, $imported->setup);
+});
+
+// Definitions behind a locator are found even if the referenced definitions are not given
+Toolkit::test(static function (): void {
+	$compiler = new Compiler();
+	$builder = $compiler->getContainerBuilder();
+	$product = $builder->addDefinition('product')->setType(Product::class);
+	$factory = $builder->addFactoryDefinition('factory')->setImplement(FirstFactory::class);
+	$locator = $builder->addLocatorDefinition('locator')
+		->setImplement(ProductLocator::class)
+		->setReferences(['factory' => '@factory', 'product' => '@product']);
+
+	$definitions = (new ExtensionDefinitionsHelper($compiler))->getServiceDefinitionsFromDefinitions([$locator]);
+
+	Assert::count(2, $definitions);
+	Assert::same($factory->getResultDefinition(), $definitions[0]);
+	Assert::same($product, $definitions[1]);
 });
