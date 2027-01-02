@@ -5,6 +5,7 @@
 .gitignore export-ignore
 Makefile export-ignore
 README.md export-ignore
+phpstan-bootstrap.php export-ignore
 phpstan.neon export-ignore
 ruleset.xml export-ignore
 tests export-ignore

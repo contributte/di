@@ -15,8 +15,18 @@ use Tests\Fixtures\Bar\BarService;
 use Tests\Fixtures\Baz\BazService;
 use Tests\Fixtures\Baz\Nested\NestedBazService;
 use Tests\Fixtures\Decorator\InjectService;
+use Tests\Fixtures\Enum\AbstractService;
+use Tests\Fixtures\Enum\EnumService;
+use Tests\Fixtures\Enum\ProtectedService;
+use Tests\Fixtures\Enum\PublicService;
+use Tests\Fixtures\Enum\ServiceContract;
+use Tests\Fixtures\Enum\StaticHelper;
+use Tests\Fixtures\Enum\Status;
 use Tests\Fixtures\Foo\FooBarService;
 use Tests\Fixtures\Foo\FooService;
+use Tests\Fixtures\Inheritance\ChildOneService;
+use Tests\Fixtures\Inheritance\ChildTwoService;
+use Tests\Fixtures\Inheritance\ParentService;
 use Tests\Fixtures\Scalar\Scalar2Service;
 use Tests\Fixtures\Scalar\ScalarService;
 use Tests\Fixtures\Scalar\ZScalarService;
@@ -297,4 +307,137 @@ Toolkit::test(static function (): void {
 	$service = $container->getByType(InjectService::class);
 
 	Assert::notNull($service->authenticator);
+});
+
+// Skip classes which cannot be instantiated
+Toolkit::test(static function (): void {
+	$loader = new ContainerLoader(Environment::getTestDir(), true);
+	$class = $loader->load(static function (Compiler $compiler): void {
+		$compiler->addExtension('autoload', new ResourceExtension());
+		$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+		$compiler->loadConfig(FileMock::create('
+		autoload:
+			resources:
+				Tests\Fixtures\Enum\:
+					paths: [%appDir%/Fixtures/Enum]
+		', 'neon'));
+	}, 14);
+
+	/** @var Container $container */
+	$container = new $class();
+
+	Assert::type(EnumService::class, $container->getByType(EnumService::class));
+	Assert::same([], $container->findByType(Status::class));
+	Assert::same([], $container->findByType(StaticHelper::class));
+
+	// Only classes with public constructor are registered
+	Assert::same([], $container->findByType(AbstractService::class));
+	Assert::same($container->findByType(PublicService::class), $container->findByType(ServiceContract::class));
+	Assert::same($container->findByType(PublicService::class), $container->findByType(ProtectedService::class));
+	Assert::type(PublicService::class, $container->getByType(ServiceContract::class));
+});
+
+// Register parent class together with its descendants found in the same resource
+Toolkit::test(static function (): void {
+	$loader = new ContainerLoader(Environment::getTestDir(), true);
+	$class = $loader->load(static function (Compiler $compiler): void {
+		$compiler->addExtension('autoload', new ResourceExtension());
+		$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+		$compiler->loadConfig(FileMock::create('
+		autoload:
+			resources:
+				Tests\Fixtures\Inheritance\:
+					paths: [%appDir%/Fixtures/Inheritance]
+		', 'neon'));
+	}, 15);
+
+	/** @var Container $container */
+	$container = new $class();
+
+	Assert::count(1, $container->findByType(ChildOneService::class));
+	Assert::count(1, $container->findByType(ChildTwoService::class));
+	Assert::count(3, $container->findByType(ParentService::class));
+});
+
+// Do not register classes which are already registered
+Toolkit::test(static function (): void {
+	$configs = [
+		// [services, number of services of parent, number of services of the first child]
+		'descendants' => ['one: Tests\Fixtures\Inheritance\ChildOneService, two: Tests\Fixtures\Inheritance\ChildTwoService', 2, 1],
+		'parent' => ['parent: Tests\Fixtures\Inheritance\ParentService', 3, 1],
+		'all' => ['parent: Tests\Fixtures\Inheritance\ParentService, one: Tests\Fixtures\Inheritance\ChildOneService, two: Tests\Fixtures\Inheritance\ChildTwoService', 3, 1],
+		'duplicates' => ['first: Tests\Fixtures\Inheritance\ParentService, second: Tests\Fixtures\Inheritance\ParentService', 4, 1],
+		'duplicateChildren' => ['first: Tests\Fixtures\Inheritance\ChildOneService, second: Tests\Fixtures\Inheritance\ChildOneService', 3, 2],
+		'notAutowired' => ['parent: {factory: Tests\Fixtures\Inheritance\ParentService, autowired: false}', 3, 1],
+	];
+
+	foreach ($configs as $name => [$services, $parents, $children]) {
+		$loader = new ContainerLoader(Environment::getTestDir(), true);
+		$class = $loader->load(static function (Compiler $compiler) use ($services): void {
+			$compiler->addExtension('autoload', new ResourceExtension());
+			$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+			$compiler->loadConfig(FileMock::create('
+			services: {' . $services . '}
+			autoload:
+				resources:
+					Tests\Fixtures\Inheritance\:
+						paths: [%appDir%/Fixtures/Inheritance]
+			', 'neon'));
+		}, $name);
+
+		/** @var Container $container */
+		$container = new $class();
+
+		Assert::count($parents, $container->findByType(ParentService::class), $name);
+		Assert::count($children, $container->findByType(ChildOneService::class), $name);
+		Assert::count(1, $container->findByType(ChildTwoService::class), $name);
+	}
+});
+
+// Do not register parent class with a single registered descendant
+Toolkit::test(static function (): void {
+	$loader = new ContainerLoader(Environment::getTestDir(), true);
+	$class = $loader->load(static function (Compiler $compiler): void {
+		$compiler->addExtension('autoload', new ResourceExtension());
+		$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+		$compiler->loadConfig(FileMock::create('
+		services:
+			one: Tests\Fixtures\Inheritance\ChildOneService
+		autoload:
+			resources:
+				Tests\Fixtures\Inheritance\:
+					paths: [%appDir%/Fixtures/Inheritance]
+					excludes: [Tests\Fixtures\Inheritance\ChildTwoService]
+		', 'neon'));
+	}, 16);
+
+	/** @var Container $container */
+	$container = new $class();
+
+	Assert::count(1, $container->findByType(ParentService::class));
+	Assert::same($container->getService('one'), $container->getByType(ParentService::class));
+});
+
+// Register class found in multiple resources only once
+Toolkit::test(static function (): void {
+	$loader = new ContainerLoader(Environment::getTestDir(), true);
+	$class = $loader->load(static function (Compiler $compiler): void {
+		$compiler->addExtension('autoload', new ResourceExtension());
+		$compiler->addConfig(['parameters' => ['appDir' => APP_DIR]]);
+		$compiler->loadConfig(FileMock::create('
+		autoload:
+			resources:
+				Tests\Fixtures\Inheritance\:
+					paths: [%appDir%/Fixtures/Inheritance]
+				Tests\Fixtures\:
+					paths: [%appDir%/Fixtures/Inheritance]
+		', 'neon'));
+	}, 17);
+
+	/** @var Container $container */
+	$container = new $class();
+
+	Assert::count(1, $container->findByType(ChildOneService::class));
+	Assert::count(1, $container->findByType(ChildTwoService::class));
+	Assert::count(3, $container->findByType(ParentService::class));
 });

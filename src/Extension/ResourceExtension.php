@@ -20,7 +20,7 @@ use stdClass;
 class ResourceExtension extends CompilerExtension
 {
 
-	/** @var array<int, array{namespace: string, resource: stdClass, classes: string[]}> */
+	/** @var array<int, array{namespace: string, resource: stdClass, classes: class-string[]}> */
 	private array $map = [];
 
 	public function getConfigSchema(): Schema
@@ -66,6 +66,16 @@ class ResourceExtension extends CompilerExtension
 	{
 		$builder = $this->getContainerBuilder();
 
+		// Skip classes of services registered before, same as Nette\DI\Extensions\SearchExtension
+		$registered = [];
+		foreach ($this->map as $config) {
+			foreach ($config['classes'] as $class) {
+				if ($builder->findByType($class) !== []) {
+					$registered[$class] = true;
+				}
+			}
+		}
+
 		foreach ($this->map as $config) {
 			$classes = $config['classes'];
 			sort($classes);
@@ -77,9 +87,11 @@ class ResourceExtension extends CompilerExtension
 			$name = preg_replace('#\W+#', '_', '.' . $namespace);
 			foreach ($classes as $class) {
 				// Check already registered classes
-				if ($builder->getByType($class) !== null) {
+				if (isset($registered[$class])) {
 					continue;
 				}
+
+				$registered[$class] = true;
 
 				$def = $builder->addDefinition($this->prefix($name . '.' . $counter++))
 					->setFactory($class)
@@ -119,7 +131,7 @@ class ResourceExtension extends CompilerExtension
 	 *
 	 * @param string[] $dirs
 	 * @param string[] $excludes
-	 * @return string[]
+	 * @return class-string[]
 	 */
 	protected function findClasses(string $namespace, array $dirs, array $excludes = []): array
 	{
@@ -148,8 +160,8 @@ class ResourceExtension extends CompilerExtension
 			// Detect by reflection
 			$ct = new ReflectionClass($class);
 
-			// Skip abstract
-			if ($ct->isAbstract()) {
+			// Skip abstract classes, enums and classes without public constructor
+			if (!$ct->isInstantiable()) {
 				continue;
 			}
 

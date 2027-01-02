@@ -41,9 +41,14 @@ class ExtensionDefinitionsHelper
 					$reference = $resolver->normalizeReference($reference);
 					// Get definition by reference
 					$definition = $resolver->resolveReference($reference);
-					// Only ServiceDefinition should be possible here
-					assert($definition instanceof ServiceDefinition);
-					$serviceDefinitions[] = $definition;
+					// Locator may refer to a generated factory too
+					if ($definition instanceof FactoryDefinition) {
+						$definition = $definition->getResultDefinition();
+					}
+
+					if ($definition instanceof ServiceDefinition) {
+						$serviceDefinitions[] = $definition;
+					}
 				}
 			} else {
 				// Definition is of type:
@@ -55,9 +60,7 @@ class ExtensionDefinitionsHelper
 		}
 
 		// Filter out duplicates - we cannot distinguish if service from LocatorDefinition is created by accessor or factory so duplicates are possible
-		$serviceDefinitions = array_unique($serviceDefinitions, SORT_REGULAR);
-
-		return $serviceDefinitions;
+		return $this->filterDuplicates($serviceDefinitions);
 	}
 
 	/**
@@ -103,6 +106,23 @@ class ExtensionDefinitionsHelper
 		}
 
 		return $this->getDefinitionFromConfig($config, $preferredPrefix);
+	}
+
+	/**
+	 * Definitions are compared by identity, different definitions may have the same content
+	 *
+	 * @param ServiceDefinition[] $definitions
+	 * @return ServiceDefinition[]
+	 */
+	private function filterDuplicates(array $definitions): array
+	{
+		$unique = [];
+
+		foreach ($definitions as $definition) {
+			$unique[spl_object_id($definition)] = $definition;
+		}
+
+		return array_values($unique);
 	}
 
 }
